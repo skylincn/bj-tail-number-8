@@ -5,6 +5,15 @@ const SOURCE_URL = "https://jtgl.beijing.gov.cn/jgj/lszt/659722/660341/";
 const TIMEZONE = "Asia/Shanghai";
 const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR"] as const;
 
+// Beijing's workday-only rule excludes public holidays and weekend make-up days.
+const HOLIDAY_RANGES = [
+  // https://jtgl.beijing.gov.cn/jgj/jgxx/94246/95332/744126788/index.html
+  ["2026-10-01", "2026-10-07"],
+  // https://www.forestry.gov.cn/lyj/1/szxx/20261105/695102.html
+  ["2027-01-01", "2027-01-03"],
+  ["2027-02-05", "2027-02-13"],
+] as const;
+
 type Weekday = (typeof WEEKDAYS)[number];
 
 type RestrictionCycle = {
@@ -248,8 +257,26 @@ function buildEvent(
     `DTSTART;TZID=${TIMEZONE}:${formatLocalDateTime(firstDate, "070000")}`,
     `DTEND;TZID=${TIMEZONE}:${formatLocalDateTime(firstDate, "200000")}`,
     `RRULE:FREQ=WEEKLY;BYDAY=${days.join(",")};UNTIL=${formatUntil(cycle.endDate)}`,
+    ...holidayExceptions(cycle, days).map(
+      (date) => `EXDATE;TZID=${TIMEZONE}:${formatLocalDateTime(date, "070000")}`,
+    ),
     "END:VEVENT",
   ].join("\r\n");
+}
+
+function holidayExceptions(cycle: RestrictionCycle, days: Weekday[]): string[] {
+  const weekdays = new Set(days.map(weekdayToDateDay));
+  const result = new Set<string>();
+  for (const [holidayStart, holidayEnd] of HOLIDAY_RANGES) {
+    const start = holidayStart > cycle.startDate ? holidayStart : cycle.startDate;
+    const end = holidayEnd < cycle.endDate ? holidayEnd : cycle.endDate;
+    const current = parseIsoDateAsUtc(start);
+    const last = parseIsoDateAsUtc(end);
+    for (; current <= last; current.setUTCDate(current.getUTCDate() + 1)) {
+      if (weekdays.has(current.getUTCDay())) result.add(formatIsoDate(current));
+    }
+  }
+  return [...result].sort();
 }
 
 function firstMatchingDate(
@@ -304,7 +331,8 @@ function formatLocalDateTime(date: string, time: string): string {
 }
 
 function formatUntil(date: string): string {
-  return `${date.replaceAll("-", "")}T235959`;
+  // RFC 5545 requires a UTC UNTIL when DTSTART has a TZID. Beijing is UTC+08:00.
+  return `${date.replaceAll("-", "")}T155959Z`;
 }
 
 function formatUtcDateTime(date: Date): string {

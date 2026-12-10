@@ -43,7 +43,8 @@ def fetch_ics():
 
 
 def parse_events(ics_text):
-    """解析所有 VEVENT，返回 [(start_date, until_date, set(weekdays))] 列表。"""
+    """解析所有 VEVENT，返回 [(start_date, until_date, set(weekdays), set(excluded_dates))] 列表。"""
+    ics_text = re.sub(r"\r?\n[ \t]", "", ics_text)  # Unfold iCalendar lines.
     events = []
     # 按 VEVENT 分块
     blocks = re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", ics_text, re.DOTALL)
@@ -66,19 +67,25 @@ def parse_events(ics_text):
             if m_until:
                 until_date = datetime.datetime.strptime(m_until.group(1), "%Y%m%d").date()
 
+        excluded_dates = {
+            datetime.datetime.strptime(value[:8], "%Y%m%d").date()
+            for line in re.findall(r"^EXDATE(?:;[^:\r\n]*)?:([^\r\n]+)", block, re.MULTILINE)
+            for value in line.split(",")
+            if re.fullmatch(r"\d{8}(?:T\d{6}Z?)?", value)
+        }
         if weekdays:
-            events.append((start_date, until_date, weekdays))
+            events.append((start_date, until_date, weekdays, excluded_dates))
     return events
 
 
 def is_restriction_day(target, events):
     """target 是否在某个限行事件的周期内且星期匹配。"""
-    for start_date, until_date, weekdays in events:
+    for start_date, until_date, weekdays, excluded_dates in events:
         if target < start_date:
             continue
         if until_date and target > until_date:
             continue
-        if target.weekday() in weekdays:
+        if target not in excluded_dates and target.weekday() in weekdays:
             return True
     return False
 

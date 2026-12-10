@@ -16,8 +16,10 @@ def fetch():
             return open("/Users/skymini/Documents/workbuddy/Code/beijing-plate-limit-1068/dist/plate-8.ics").read()
         except Exception:
             return ""
-ics=fetch()
-today=datetime.date.today()
+ics=re.sub(r"\r?\n[ \t]","",fetch())
+today=(datetime.date.fromisoformat(sys.argv[2])
+       if len(sys.argv) == 3 and sys.argv[1] == "--test"
+       else datetime.date.today())
 for blk in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT",ics,re.DOTALL):
     ds=re.search(r"DTSTART[^:]*:(\d{8})T",blk)
     rr=re.search(r"RRULE:(.*?)(?:\r?\n)",blk)
@@ -33,8 +35,14 @@ for blk in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT",ics,re.DOTALL):
         if u: until=datetime.datetime.strptime(u.group(1),"%Y%m%d").date()
     if today<sd: continue
     if until and today>until: continue
-    if today.weekday() in wd:
+    excluded = {
+        datetime.datetime.strptime(value[:8],"%Y%m%d").date()
+        for line in re.findall(r"^EXDATE(?:;[^:\r\n]*)?:([^\r\n]+)",blk,re.MULTILINE)
+        for value in line.split(",")
+        if re.fullmatch(r"\d{8}(?:T\d{6}Z?)?",value)
+    }
+    if today not in excluded and today.weekday() in wd:
         print("YES"); sys.exit(0)
 print("NO")
 '
-python3 -c "$PYCODE"
+python3 -c "$PYCODE" "$@"
